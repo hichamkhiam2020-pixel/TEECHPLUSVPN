@@ -1,0 +1,68 @@
+name: Build TeechPlus VPN
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout upstream OpenVPN for Android
+        uses: actions/checkout@v7
+        with:
+          repository: schwabe/ics-openvpn
+          ref: v0.7.69
+          submodules: true
+
+      - name: Checkout TeechPlus files
+        uses: actions/checkout@v7
+        with:
+          path: teechplus
+
+      - name: Set TeechPlus name and package
+        run: |
+          set -euo pipefail
+          sed -i 's|<string name="app">[^<]*</string>|<string name="app">TeechPlus VPN</string>|' \
+            main/src/main/res/values/strings.xml main/src/ui/res/values-*/strings.xml
+          sed -i 's|^\( *\)minSdk = 23|\1applicationId = "com.teechplus.vpn"\n\1minSdk = 23|' main/build.gradle.kts
+          sed -i 's|content://de.blinkt.openvpn.FileProvider/|content://com.teechplus.vpn.FileProvider/|g' \
+            main/src/ui/java/de/blinkt/openvpn/fragments/SendDumpFragment.java
+          grep -q 'com.teechplus.vpn' main/build.gradle.kts
+          grep -q 'TeechPlus VPN' main/src/main/res/values/strings.xml
+
+      - name: Use debug signing
+        run: |
+          mkdir -p ~/.gradle
+          printf 'icsopenvpnDebugSign=true\norg.gradle.jvmargs=-Xmx3072M\n' > ~/.gradle/gradle.properties
+
+      - name: Install SWIG
+        run: sudo apt-get update && sudo apt-get install -y swig
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Build APK
+        run: ./gradlew assembleUiOvpn23Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeechPlusVPN-APK
+          path: main/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeechPlusVPN-Profiles
+          path: teechplus/profiles/*.ovpn
+          if-no-files-found: error
